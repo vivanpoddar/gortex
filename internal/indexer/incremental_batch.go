@@ -61,6 +61,7 @@ type incrementalBatchStage struct {
 	priorRawEdgesCompleted bool
 	edgeRefreshes          []graph.EdgeReindex
 	abSnap                 *affectedBySnapshot
+	reads                  graph.ReadGroups // the lines of result's reads, each an edge until the commit
 	deletedReuseKeys       map[reuseKey]struct{}
 	importsAdded           bool // read again because it imports an added file (added_importers.go)
 	reuse                  map[reuseKey]*reuseVal
@@ -1050,6 +1051,8 @@ func loadIncrementalPriorView(g graph.Store, stages []*incrementalBatchStage) in
 		}
 	}
 
+	view.outByNode = expandedReads(view.outByNode)
+
 	missingTargets := make(map[string]struct{})
 	for _, edges := range view.outByNode {
 		for _, edge := range edges {
@@ -1173,6 +1176,9 @@ func (idx *Indexer) commitIncrementalStages(
 		added.addStored(idx.addedNodes)
 	}
 	for _, stage := range stages {
+		if stage.result != nil {
+			stage.result.Edges, stage.reads = graph.ExpandReadGroups(stage.result.Edges)
+		}
 		stage.addedDeclarations = added.addFile(stage.graphPath, stage.priorNodes, extractionNodes(stage.result), extractionEdges(stage.result))
 		stagedFiles = append(stagedFiles, stage.graphPath)
 	}
@@ -1848,7 +1854,6 @@ func (idx *Indexer) commitStructuralIncrementalBatch(
 		resolver.ClearCSharpMergeMarks(stage.result.Nodes)
 		carryRustTestMountFiles(stage.graphPath, stage.priorNodes, stage.result.Nodes)
 		nodes = append(nodes, stage.result.Nodes...)
-		edges = append(edges, stage.result.Edges...)
 		priorPending = append(priorPending, stage.priorPending...)
 	}
 
@@ -1859,10 +1864,23 @@ func (idx *Indexer) commitStructuralIncrementalBatch(
 		receipts[stage.mtimeKey] = stage.readVersion
 	}
 	idx.retractUnchangedMtimeReceipts(receipts)
+	var bindings map[string]resolver.PriorBinding
 	if deferResolverCatchup && idx.resolver.EvidenceScoping() {
 		// Read before the eviction below: the prior bindings and their
 		// targets are part of what it deletes.
-		markerBatch.recordDeferredPriorBindings(stagePriorBindings(idx.graph, stages, view, idx.nuxtBindingChecker()))
+		bindings = stagePriorBindings(idx.graph, stages, view, idx.nuxtBindingChecker())
+		markerBatch.recordDeferredPriorBindings(bindings)
+	}
+	for _, stage := range stages {
+		stage.result.Edges = stage.reads.Compact(stage.result.Edges, func(e *graph.Edge) string {
+			// The resolver gives an edge one prior binding, for all its lines.
+			binding, ok := bindings[resolver.PriorBindingKey(e.From, e.Kind, e.Line, e.To)]
+			if !ok {
+				return ""
+			}
+			return fmt.Sprint(binding)
+		})
+		edges = append(edges, stage.result.Edges...)
 	}
 	idx.applyLap("prior_bindings")
 	// A deferred resolution fence lands before this batch's first binding
@@ -2876,7 +2894,7 @@ func planIncomingRestub(
 			// placeholder carries: the dataflow edges keyed FROM the
 			// definition at those sites follow the reference below.
 			var refSites map[dataflowSourceSite]refSiteStub
-			for _, edge := range view.inByNode[node.ID] {
+			for _, edge := range graph.ExpandReads(view.inByNode[node.ID]) {
 				if edge == nil || !graph.IsResolvableRefEdge(edge.Kind) || graph.IsUnresolvedTarget(edge.To) {
 					continue
 				}

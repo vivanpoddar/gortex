@@ -6424,6 +6424,8 @@ func (idx *Indexer) indexFile(
 	if reuseIdx == nil || idx.forceReparseDropsResolutions(absPath) {
 		markerBatch.reopenFiles([]string{graphPath})
 	}
+	var reads graph.ReadGroups
+	result.Edges, reads = graph.ExpandReadGroups(result.Edges)
 	pruneJSReuseForStage(graphPath, reuseIdx, priorNodes, result.Nodes, result.Edges, idx.nuxtBindingChecker())
 	added.dropReuseOfMoreReferences(reuseIdx, result.Edges)
 	priorUnresolved = pendingWithoutAddedNames(priorUnresolved, added.owners)
@@ -6446,6 +6448,7 @@ func (idx *Indexer) indexFile(
 		}
 		return existing
 	})
+	result.Edges = reads.Compact(result.Edges, nil)
 
 	// Content (incremental): clear this file's prior content rows, then
 	// re-stream + lean — mirrors the full-index per-file path so an edited

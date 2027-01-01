@@ -2606,12 +2606,11 @@ func (r *Resolver) ResolveAllContext(ctx context.Context) (retStats *ResolveStat
 			jobCount := resolveJobCount(perWorkerJobs)
 			clones := make([]graph.Edge, 0, jobCount)
 			reindexBatch := make([]graph.EdgeReindex, 0, jobCount)
+			var ownRows []*graph.Edge
 			for i := range perWorkerJobs {
 				kept := perWorkerJobs[i][:0]
-				for _, j := range perWorkerJobs[i] {
-					if validateLiveJobs && !liveJobs.contains(j) {
-						continue
-					}
+				var others []reindexJob
+				apply := func(j reindexJob) {
 					c := *j.edge
 					c.To = j.newTo
 					c.Kind = j.kind
@@ -2626,11 +2625,25 @@ func (r *Resolver) ResolveAllContext(ctx context.Context) (retStats *ResolveStat
 					reindexBatch = append(reindexBatch, graph.EdgeReindex{Edge: &clones[len(clones)-1], OldTo: j.oldTo, OldKind: j.oldKind})
 					kept = append(kept, j)
 				}
+				for _, j := range perWorkerJobs[i] {
+					if validateLiveJobs && !liveJobs.contains(j) {
+						continue
+					}
+					others = append(others, ownReferenceJobs(&j)...)
+					apply(j)
+				}
+				for _, j := range others { // after the loop, which reads what kept writes over
+					ownRows = append(ownRows, j.edge)
+					apply(j)
+				}
 				perWorkerJobs[i] = kept
 			}
 			if len(reindexBatch) > 0 {
 				namedCallsFirst(reindexBatch)
 				storeStart := time.Now()
+				if len(ownRows) > 0 {
+					r.graph.AddBatch(nil, ownRows)
+				}
 				applied := total.applyReindexesWithWindow(r.graph, reindexBatch, r.passReindexMaxWait)
 				applyStoreElapsed += time.Since(storeStart)
 				if !applied {
@@ -5186,6 +5199,7 @@ func (r *Resolver) resolvePreparedFileEdgesLocked(
 	for _, edge := range detached {
 		resolveOne(edge)
 	}
+	reindexBatch, jobs = r.ownReferenceRows(reindexBatch, jobs)
 	legs.lap("resolve_edges")
 	r.applyIncrementalReindexesLocked(reindexBatch, jobs, stats)
 	// Binding a reference moved the stored dataflow edges that started at its
@@ -5817,6 +5831,7 @@ func (r *Resolver) resolveIncomingStubEdgesLocked(stubKeys []string, inByStub ma
 			}
 		}
 	}
+	reindexBatch, jobs = r.ownReferenceRows(reindexBatch, jobs)
 	legs.lap("resolve_edges")
 	reindexBatch = r.linkOpenRustPathCalls(incoming, reindexBatch, stats)
 	legs.lap("rust_path_calls")

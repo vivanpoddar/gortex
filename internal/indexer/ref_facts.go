@@ -106,7 +106,7 @@ func walkRefFacts(g graph.Store, nodes []*graph.Node, legs *refFactLegs, yield f
 			return nil
 		}
 		for _, id := range ids {
-			for _, edge := range out[id] {
+			for _, edge := range graph.ExpandReads(out[id]) {
 				if edge == nil || !graph.IsResolvableRefEdge(edge.Kind) || edge.To == "" ||
 					graph.IsUnresolvedTarget(edge.To) || graph.IsStub(edge.To) {
 					continue

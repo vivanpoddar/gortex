@@ -49,7 +49,7 @@ END`
 const refFactInsertPrefix = `INSERT OR REPLACE INTO ref_facts (` + refFactColumns + `)
 WITH selected AS (
     SELECT n.repo_prefix, n.id AS from_id, target.text AS to_id, e.kind,
-           COALESCE(t.name, '') AS ref_name, e.line,
+           COALESCE(t.name, '') AS ref_name, at.value AS line,
            ` + refFactOriginExpr + ` AS effective_origin,
            n.file_path, n.language
 `
@@ -62,7 +62,7 @@ WITH selected AS (
 // with the edge so a foreign-generation node cannot name a fact here.
 const refFactInsertSuffix = `
     CROSS JOIN symbol_ids AS target ON target.key = e.to_key
-    LEFT JOIN nodes AS t ON t.id = target.text AND t.view_gen = e.view_gen
+    LEFT JOIN nodes AS t ON t.id = target.text AND t.view_gen = e.view_gen` + edgeLinesFrom + `
     WHERE ` + refFactEligiblePredicate + `
       AND n.view_gen = ?
 )
@@ -148,7 +148,7 @@ WHERE view_gen = ?
 // projection per old fact.
 const refFactFileProjection = `WITH selected AS (
     SELECT n.repo_prefix, n.id AS from_id, target.text AS to_id, e.kind,
-           COALESCE(t.name, '') AS ref_name, e.line,
+           COALESCE(t.name, '') AS ref_name, at.value AS line,
            ` + refFactOriginExpr + ` AS effective_origin,
            n.file_path, n.language, e.id AS edge_id
     FROM json_each(?) AS requested
@@ -157,7 +157,7 @@ const refFactFileProjection = `WITH selected AS (
     CROSS JOIN edges AS e INDEXED BY edges_by_from
       ON e.from_key = (SELECT key FROM symbol_ids WHERE text = n.id) AND e.view_gen = n.view_gen
     CROSS JOIN symbol_ids AS target ON target.key = e.to_key
-    LEFT JOIN nodes AS t ON t.id = target.text AND t.view_gen = e.view_gen
+    LEFT JOIN nodes AS t ON t.id = target.text AND t.view_gen = e.view_gen` + edgeLinesFrom + `
     WHERE ` + refFactEligiblePredicate + ` AND n.view_gen = ?
 ), ranked AS (
     SELECT ? AS view_gen, repo_prefix, from_id, to_id, kind, ref_name, line,

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1498,6 +1499,12 @@ func (p *Provider) enrichRepoContext(ctx context.Context, g graph.Store, repoPre
 					}
 
 					existing := useSites.read(use)
+					if graph.HasReadLines(existing) {
+						if existing.Confidence < 1.0 && useSites.confirmLine(existing, use.line) {
+							result.EdgesConfirmed++
+						}
+						continue
+					}
 					if existing == nil {
 						existing = useSites.pick(use.site(), use.bucket())
 					}
@@ -1518,6 +1525,10 @@ func (p *Provider) enrichRepoContext(ctx context.Context, g graph.Store, repoPre
 						}
 					}
 				}
+
+				reads, splitReads := useSites.confirmReads(p.Name())
+				confirmedEdges = append(confirmedEdges, reads...)
+				newEdges = append(newEdges, splitReads...)
 
 				externalNodes, externalEdges := externals.drainPendingAdds()
 				allNewEdges := make([]*graph.Edge, 0, len(externalEdges)+len(newEdges))
@@ -2799,6 +2810,14 @@ type goUseSites struct {
 	// plus a cursor step rather than a scan of the whole bucket.
 	candidates *graph.EdgeCandidateSet
 	buckets    map[goUseBucketKey]*goUseBucket
+	// reads are the bound chunk's links that stand for several lines, with
+	// the lines its uses confirm.
+	reads []goConfirmedRead
+}
+
+type goConfirmedRead struct {
+	edge  *graph.Edge
+	lines map[int]struct{}
 }
 
 // goUseBucketKey names the edges of one caller, target and kind.
@@ -2843,7 +2862,7 @@ func newGoUseSites(uses []resolvedGoUse) *goUseSites {
 
 // bind starts an apply chunk over its candidates (nil releases them).
 func (s *goUseSites) bind(candidates *graph.EdgeCandidateSet) {
-	s.candidates, s.buckets = candidates, nil
+	s.candidates, s.buckets, s.reads = candidates, nil, nil
 }
 
 // added records an edge just added to (or moved into) the bound candidates'
@@ -2866,8 +2885,10 @@ func (s *goUseSites) bucket(key goUseBucketKey) *goUseBucket {
 	}
 	b := &goUseBucket{key: key, byLine: make(map[goUseLine][]*graph.Edge, len(edges)), sorted: edges}
 	for _, edge := range edges {
-		at := goUseLine{file: edge.FilePath, line: edge.Line}
-		b.byLine[at] = append(b.byLine[at], edge)
+		for _, line := range graph.ReadLines(edge) {
+			at := goUseLine{file: edge.FilePath, line: line}
+			b.byLine[at] = append(b.byLine[at], edge)
+		}
 	}
 	sort.SliceStable(b.sorted, func(i, j int) bool {
 		x, y := b.sorted[i], b.sorted[j]
@@ -2943,6 +2964,47 @@ func (s *goUseSites) read(use resolvedGoUse) *graph.Edge {
 		}
 	}
 	return nil
+}
+
+// confirmLine records that a use confirms this line of edge. It reports whether
+// that is new.
+func (s *goUseSites) confirmLine(edge *graph.Edge, line int) bool {
+	i := slices.IndexFunc(s.reads, func(r goConfirmedRead) bool { return r.edge == edge })
+	if i < 0 {
+		i = len(s.reads)
+		s.reads = append(s.reads, goConfirmedRead{edge: edge, lines: make(map[int]struct{})})
+	}
+	if _, known := s.reads[i].lines[line]; known {
+		return false
+	}
+	s.reads[i].lines[line] = struct{}{}
+	return true
+}
+
+// confirmReads confirms the lines that confirmLine recorded. A link of which
+// only some lines are confirmed keeps the part with its own line, and the other
+// part gets a link of its own. It returns the changed links and the new ones.
+func (s *goUseSites) confirmReads(provider string) (changed, added []*graph.Edge) {
+	for _, r := range s.reads {
+		confirmed, rest := graph.SplitReadLines(r.edge, func(line int) bool {
+			_, ok := r.lines[line]
+			return ok
+		})
+		if confirmed.Line == r.edge.Line {
+			r.edge.Meta = confirmed.Meta
+			semantic.ConfirmEdge(r.edge, provider)
+			if rest != nil {
+				added = append(added, rest)
+			}
+		} else {
+			r.edge.Meta = rest.Meta
+			semantic.ConfirmEdge(confirmed, provider)
+			added = append(added, confirmed)
+		}
+		changed = append(changed, r.edge)
+	}
+	s.reads = nil
+	return changed, added
 }
 
 // packageMayContainGraphVisibleGoCaller retains packages with a graph-visible

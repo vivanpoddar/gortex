@@ -839,7 +839,7 @@ func captureIncrementalStateSrc(g graph.Store, graphPath string, src []byte) (re
 			ids = append(ids, n.ID)
 		}
 	}
-	byNode := graph.OutEdgesForNodes(g, ids)
+	byNode := expandedReads(graph.OutEdgesForNodes(g, ids))
 	// Resolve every reusable target in one bounded lookup. The old point lookup
 	// below made this path one SQLite query per resolved reference in the edited
 	// file, which dominates warm/partial saves for generated or call-heavy code.
@@ -893,6 +893,16 @@ func captureIncrementalStateSrc(g graph.Store, graphPath string, src []byte) (re
 		}
 	}
 	return reuse, priorUnresolved, vis
+}
+
+// expandedReads returns the edges of each node with one edge for each line that a
+// read stands for. A save compares and reuses links line by line.
+func expandedReads(byNode map[string][]*graph.Edge) map[string][]*graph.Edge {
+	out := make(map[string][]*graph.Edge, len(byNode))
+	for id, edges := range byNode {
+		out[id] = graph.ExpandReads(edges)
+	}
+	return out
 }
 
 // applyResolvedOutEdges pre-resolves freshly extracted unresolved edges that

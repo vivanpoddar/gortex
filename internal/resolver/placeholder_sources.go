@@ -126,21 +126,23 @@ func repointsFromReindexes(reindexes []graph.EdgeReindex, repoForEdge func(*grap
 		if repoForEdge != nil {
 			repo = repoForEdge(ri.Edge)
 		}
-		out = append(out, graph.PlaceholderRepoint{
-			OldFrom:    ri.OldTo,
-			FilePath:   ri.Edge.FilePath,
-			Line:       ri.Edge.Line,
-			NewFrom:    ri.Edge.To,
-			RepoPrefix: repo,
-		})
-		if prefix := graph.RepoPrefixOfID(ri.Edge.From); prefix != "" && strings.HasPrefix(ri.OldTo, graph.UnresolvedMarker) {
+		for _, line := range graph.ReadLines(ri.Edge) {
 			out = append(out, graph.PlaceholderRepoint{
-				OldFrom:    prefix + "/" + ri.OldTo,
+				OldFrom:    ri.OldTo,
 				FilePath:   ri.Edge.FilePath,
-				Line:       ri.Edge.Line,
+				Line:       line,
 				NewFrom:    ri.Edge.To,
 				RepoPrefix: repo,
 			})
+			if prefix := graph.RepoPrefixOfID(ri.Edge.From); prefix != "" && strings.HasPrefix(ri.OldTo, graph.UnresolvedMarker) {
+				out = append(out, graph.PlaceholderRepoint{
+					OldFrom:    prefix + "/" + ri.OldTo,
+					FilePath:   ri.Edge.FilePath,
+					Line:       line,
+					NewFrom:    ri.Edge.To,
+					RepoPrefix: repo,
+				})
+			}
 		}
 	}
 	return out
@@ -448,38 +450,32 @@ func (idx *placeholderSourceIndex) deferRepoints(g graph.Store, reindexes []grap
 		if !graph.IsUnresolvedTarget(ri.OldTo) || graph.IsUnresolvedTarget(e.To) || e.To == "" {
 			continue
 		}
-		bareSite := placeholderSourceSite{from: ri.OldTo, filePath: e.FilePath, line: e.Line}
-		bareHit := len(idx.bySite[bareSite]) != 0
-		var prefixedOld string
-		prefixedHit := false
+		olds := [2]string{ri.OldTo}
 		if prefix := graph.RepoPrefixOfID(e.From); prefix != "" && strings.HasPrefix(ri.OldTo, graph.UnresolvedMarker) {
-			prefixedOld = prefix + "/" + ri.OldTo
-			prefixedHit = len(idx.bySite[placeholderSourceSite{from: prefixedOld, filePath: e.FilePath, line: e.Line}]) != 0
+			olds[1] = prefix + "/" + ri.OldTo
 		}
-		if !bareHit && !prefixedHit {
+		known := len(idx.deferred)
+		for _, line := range graph.ReadLines(e) {
+			for _, old := range olds {
+				if old == "" || len(idx.bySite[placeholderSourceSite{from: old, filePath: e.FilePath, line: line}]) == 0 {
+					continue
+				}
+				idx.deferred = append(idx.deferred, graph.PlaceholderRepoint{
+					OldFrom:  old,
+					FilePath: e.FilePath,
+					Line:     line,
+					NewFrom:  e.To,
+				})
+			}
+		}
+		if len(idx.deferred) == known {
 			continue
 		}
-		repo := ""
 		if repoForEdge != nil {
-			repo = repoForEdge(e)
-		}
-		if bareHit {
-			idx.deferred = append(idx.deferred, graph.PlaceholderRepoint{
-				OldFrom:    ri.OldTo,
-				FilePath:   e.FilePath,
-				Line:       e.Line,
-				NewFrom:    e.To,
-				RepoPrefix: repo,
-			})
-		}
-		if prefixedHit {
-			idx.deferred = append(idx.deferred, graph.PlaceholderRepoint{
-				OldFrom:    prefixedOld,
-				FilePath:   e.FilePath,
-				Line:       e.Line,
-				NewFrom:    e.To,
-				RepoPrefix: repo,
-			})
+			repo := repoForEdge(e)
+			for i := range idx.deferred[known:] {
+				idx.deferred[known+i].RepoPrefix = repo
+			}
 		}
 		idx.guardPruned = false
 		idx.hasUniformRepo = false

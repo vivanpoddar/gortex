@@ -1500,6 +1500,7 @@ func (e *GoExtractor) ExtractWithOptions(filePath string, src []byte, opts parse
 	})
 
 	dedupeGoFieldEdges(result)
+	result.Edges = graph.CompactReads(result.Edges)
 
 	return result, nil
 }

@@ -2438,10 +2438,9 @@ func (p *builderPathPayload) semanticCarryOver(
 	if !p.providerBelowApplies(graphPath, baseNodes) {
 		return nil, nil, nil
 	}
-	carriedEdges := p.edgesByPath[graphPath]
+	carriedEdges, baseAtPath, parts := builderAlignReadLines(p.edgesByPath[graphPath], p.baseEdgesAt(graphPath, baseNodes, baseOutEdges, baseInEdges))
 	taken := make([]bool, len(carriedEdges))
 	candidates := builderEdgeCandidates{edges: carriedEdges, taken: taken}
-	baseAtPath := p.baseEdgesAt(graphPath, baseNodes, baseOutEdges, baseInEdges)
 	var rebound *builderReboundSites // built on the first provider edge the pass did not derive
 	for _, below := range baseAtPath {
 		if !builderSemanticEdgeBelow(below, changed, p.survivors) {
@@ -2487,6 +2486,7 @@ func (p *builderPathPayload) semanticCarryOver(
 		}
 		annotated = append(annotated, below)
 	}
+	replaced, added = parts.restate(replaced, added)
 	return replaced, added, annotated
 }
 

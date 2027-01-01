@@ -77,6 +77,40 @@ func TestRebuildRefFactsForReposPreservesFactSemantics(t *testing.T) {
 	require.Equal(t, "lsp", implementation.Tier)
 }
 
+// A read that stands for several lines has a fact for each.
+func TestRefFactsListEveryLineOfARead(t *testing.T) {
+	store := openRefFactRebuildStore(t)
+	read := func(others string) *graph.Edge {
+		e := &graph.Edge{From: "repo::Caller", To: "repo::Box.Size", Kind: graph.EdgeReads, FilePath: "repo/a.go", Line: 4, Confidence: 1}
+		if others != "" {
+			e.Meta = map[string]any{graph.MetaReadLines: others, "receiver_type": "Box"}
+		}
+		return e
+	}
+	lines := func() (lines []int) {
+		facts, err := store.LoadRefFactsByFiles("repo", nil)
+		require.NoError(t, err)
+		for _, fact := range facts {
+			lines = append(lines, fact.Line)
+		}
+		sort.Ints(lines)
+		return lines
+	}
+	nodes := []*graph.Node{
+		refFactTestNode("repo::Caller", "Caller", "repo/a.go", "repo", graph.KindFunction),
+		refFactTestNode("repo::Box.Size", "Size", "repo/b.go", "repo", graph.KindField),
+	}
+	store.AddBatch(nodes, []*graph.Edge{read("6,9")})
+	require.NoError(t, store.RebuildRefFactsForRepos(nil))
+	require.Equal(t, []int{4, 6, 9}, lines())
+	for others, want := range map[string][]int{"9": {4, 9}, "": {4}, "5,6,7": {4, 5, 6, 7}} {
+		store.EvictFile("repo/a.go")
+		store.AddBatch(nodes, []*graph.Edge{read(others)})
+		require.NoError(t, store.ReplaceRefFactsForFiles("repo", []string{"repo/a.go"}))
+		require.Equal(t, want, lines())
+	}
+}
+
 func TestReplaceRefFactsForFilesIsAtomicAndPreciselyScoped(t *testing.T) {
 	store := openRefFactRebuildStore(t)
 	store.AddBatch([]*graph.Node{

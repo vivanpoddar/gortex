@@ -499,6 +499,11 @@ func writeFingerprintMeta(h *fingerprintHasher, meta map[string]any, mode finger
 			writeFingerprintBytes(h, nil)
 			continue
 		}
+		if lines, ok := meta[key].(string); ok && mode != fingerprintMetadata && key == graph.MetaReadLines {
+			writeFingerprintString(h, key)
+			writeFingerprintInt(h, strings.Count(lines, ",")) // how many lines, but not which
+			continue
+		}
 		encoded, err := json.Marshal(meta[key])
 		if err != nil {
 			return false
@@ -1054,6 +1059,7 @@ func metadataEdgeRefreshesWithNuxt(g graph.Store, graphPath string, priorNodes, 
 		return nil, false
 	}
 	pruneJSReuseForStage(graphPath, reuse, priorNodes, freshNodes, freshEdges, hasNuxtBinding)
+	freshEdges = graph.ExpandReads(freshEdges)
 	applyResolvedOutEdges(g, freshEdges, reuse, newIDs)
 
 	for _, edge := range freshEdges {
@@ -1063,7 +1069,7 @@ func metadataEdgeRefreshesWithNuxt(g graph.Store, graphPath string, priorNodes, 
 	}
 	var oldEdges []*graph.Edge
 	for _, edges := range graph.OutEdgesForNodes(g, ids) {
-		oldEdges = append(oldEdges, edges...)
+		oldEdges = append(oldEdges, graph.ExpandReads(edges)...)
 	}
 	return pairMetadataEdgeRefreshes(graphPath, priorByID, oldEdges, freshEdges)
 }

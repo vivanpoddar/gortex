@@ -211,14 +211,14 @@ func (e *Engine) GetSymbol(id string) *graph.Node {
 	return e.g.GetNode(id)
 }
 
-// GetOutEdges returns outgoing edges for a node.
+// GetOutEdges returns outgoing edges for a node, one for each line.
 func (e *Engine) GetOutEdges(nodeID string) []*graph.Edge {
-	return e.g.GetOutEdges(nodeID)
+	return graph.ExpandReads(e.g.GetOutEdges(nodeID))
 }
 
-// GetInEdges returns incoming edges for a node.
+// GetInEdges returns incoming edges for a node, one for each line.
 func (e *Engine) GetInEdges(nodeID string) []*graph.Edge {
-	return e.g.GetInEdges(nodeID)
+	return graph.ExpandReads(e.g.GetInEdges(nodeID))
 }
 
 // FindSymbols returns nodes matching the name, optionally filtered by kind.
@@ -289,6 +289,7 @@ func (e *Engine) GetFileSymbols(filePath string) *SubGraph {
 		if len(nodes) == 0 {
 			return &SubGraph{}
 		}
+		edges = graph.ExpandReads(edges)
 		return &SubGraph{
 			Nodes: nodes, Edges: edges,
 			TotalNodes: len(nodes), TotalEdges: len(edges),
@@ -309,6 +310,7 @@ func (e *Engine) GetFileSymbols(filePath string) *SubGraph {
 		edges = append(edges, outByID[id]...)
 		edges = append(edges, inByID[id]...)
 	}
+	edges = graph.ExpandReads(edges)
 	return &SubGraph{
 		Nodes: nodes, Edges: dedup(edges),
 		TotalNodes: len(nodes), TotalEdges: len(edges),
@@ -497,7 +499,7 @@ func (e *Engine) FindUsages(nodeID string) *SubGraph {
 // from tuck. Empty WorkspaceID preserves the legacy global-graph
 // behaviour.
 func (e *Engine) FindUsagesScoped(nodeID string, opts QueryOptions) *SubGraph {
-	edges := e.g.GetInEdges(nodeID)
+	edges := graph.ExpandReads(e.g.GetInEdges(nodeID))
 	nodeMap := make(map[string]*graph.Node)
 	var filtered []*graph.Edge
 
@@ -1852,7 +1854,7 @@ func (e *Engine) bfs(nodeID string, opts QueryOptions, forward bool, edgeKinds [
 				var edges []*graph.Edge
 				edgeTotal := 0
 				if bidir {
-					edges = append(e.g.GetOutEdges(cur), e.g.GetInEdges(cur)...)
+					edges = graph.ExpandReads(append(e.g.GetOutEdges(cur), e.g.GetInEdges(cur)...))
 					edgeTotal = len(edges)
 				} else {
 					dir := graph.DirectionForward

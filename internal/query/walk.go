@@ -179,11 +179,11 @@ func (e *Engine) WalkBudgeted(startID string, opts WalkOptions) *SubGraph {
 
 		var edges []*graph.Edge
 		if both {
-			edges = append(e.g.GetOutEdges(cur.id), e.g.GetInEdges(cur.id)...)
+			edges = append(e.GetOutEdges(cur.id), e.GetInEdges(cur.id)...)
 		} else if forward {
-			edges = e.g.GetOutEdges(cur.id)
+			edges = e.GetOutEdges(cur.id)
 		} else {
-			edges = e.g.GetInEdges(cur.id)
+			edges = e.GetInEdges(cur.id)
 		}
 
 		for _, edge := range edges {

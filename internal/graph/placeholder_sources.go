@@ -60,19 +60,21 @@ func PlaceholderSourceRepoints(reindexes []EdgeReindex) []PlaceholderRepoint {
 		if !IsUnresolvedTarget(r.OldTo) || IsUnresolvedTarget(r.Edge.To) || r.Edge.To == "" {
 			continue
 		}
-		out = append(out, PlaceholderRepoint{
-			OldFrom:  r.OldTo,
-			FilePath: r.Edge.FilePath,
-			Line:     r.Edge.Line,
-			NewFrom:  r.Edge.To,
-		})
-		if prefix := RepoPrefixOfID(r.Edge.From); prefix != "" && strings.HasPrefix(r.OldTo, UnresolvedMarker) {
+		for _, line := range ReadLines(r.Edge) {
 			out = append(out, PlaceholderRepoint{
-				OldFrom:  prefix + "/" + r.OldTo,
+				OldFrom:  r.OldTo,
 				FilePath: r.Edge.FilePath,
-				Line:     r.Edge.Line,
+				Line:     line,
 				NewFrom:  r.Edge.To,
 			})
+			if prefix := RepoPrefixOfID(r.Edge.From); prefix != "" && strings.HasPrefix(r.OldTo, UnresolvedMarker) {
+				out = append(out, PlaceholderRepoint{
+					OldFrom:  prefix + "/" + r.OldTo,
+					FilePath: r.Edge.FilePath,
+					Line:     line,
+					NewFrom:  r.Edge.To,
+				})
+			}
 		}
 	}
 	return out

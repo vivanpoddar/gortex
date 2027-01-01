@@ -133,7 +133,7 @@ func (e *Engine) FindNameOnlyCandidatesWithOptions(node *graph.Node, bound []*gr
 		fromIDs = append(fromIDs, edge.From)
 	}
 	for _, placeholder := range placeholders {
-		for _, edge := range byPlaceholder[placeholder] {
+		for _, edge := range graph.ExpandReads(byPlaceholder[placeholder]) {
 			if edge != nil && isCallLikeUsageKind(edge.Kind) {
 				accept(edge, callSiteKeyOf(edge))
 			}
@@ -154,7 +154,7 @@ func (e *Engine) FindNameOnlyCandidatesWithOptions(node *graph.Node, bound []*gr
 				if member && !strings.HasPrefix(graph.UnresolvedName(placeholder), "*.") {
 					continue
 				}
-				for _, edge := range byPlaceholder[placeholder] {
+				for _, edge := range graph.ExpandReads(byPlaceholder[placeholder]) {
 					if edge != nil && edge.Kind == kind {
 						key := callSiteKeyOf(edge)
 						key.kind = ""
