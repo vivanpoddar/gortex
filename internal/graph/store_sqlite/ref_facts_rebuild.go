@@ -49,7 +49,7 @@ END`
 const refFactInsertPrefix = `INSERT OR REPLACE INTO ref_facts (` + refFactColumns + `)
 WITH selected AS (
     SELECT n.repo_prefix, n.id AS from_id, target.text AS to_id, e.kind,
-           COALESCE(t.name, '') AS ref_name, at.value AS line,
+           COALESCE(t.name, '') AS ref_name, CAST(at.value AS INTEGER) AS line,
            ` + refFactOriginExpr + ` AS effective_origin,
            n.file_path, n.language
 `
@@ -148,7 +148,7 @@ WHERE view_gen = ?
 // projection per old fact.
 const refFactFileProjection = `WITH selected AS (
     SELECT n.repo_prefix, n.id AS from_id, target.text AS to_id, e.kind,
-           COALESCE(t.name, '') AS ref_name, at.value AS line,
+           COALESCE(t.name, '') AS ref_name, CAST(at.value AS INTEGER) AS line,
            ` + refFactOriginExpr + ` AS effective_origin,
            n.file_path, n.language, e.id AS edge_id
     FROM json_each(?) AS requested

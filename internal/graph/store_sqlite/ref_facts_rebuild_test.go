@@ -182,6 +182,26 @@ func TestRefFactRebuildPlanUsesOwnershipAndAdjacencyIndexes(t *testing.T) {
 	require.NotContains(t, plan, "SCAN e", plan)
 }
 
+// A save looks each stored fact up among the desired ones. Without the line in
+// that lookup, a function with thousands of references to one symbol compares
+// every fact with every line.
+func TestRefFactDeleteLooksFactsUpByLine(t *testing.T) {
+	store := openRefFactRebuildStore(t)
+	rows, err := store.db.Query(`EXPLAIN QUERY PLAN `+refFactDeleteObsoleteSQL(true),
+		`["repo/a.go"]`, "repo", store.viewGen, store.viewGen, store.viewGen, "repo", `["repo/a.go"]`)
+	require.NoError(t, err)
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		details = append(details, detail)
+	}
+	require.NoError(t, rows.Err())
+	require.Regexp(t, `SEARCH d USING AUTOMATIC .*line=\?`, strings.Join(details, "\n"))
+}
+
 func TestBackfillEdgeSemanticSourcesPagesAndIsIdempotent(t *testing.T) {
 	store := openRefFactRebuildStore(t)
 	meta, err := encodeMeta(map[string]any{"semantic_source": "go-types", "keep": "value"})
